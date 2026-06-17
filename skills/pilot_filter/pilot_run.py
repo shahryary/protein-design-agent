@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Single-directory driver around the user's RFdiffusionAnalyzer.
+
+Reuses the bundled analyze_pilot_results.py scoring verbatim, but runs on ONE pdb
+dir, selects the top-N by quality_score, and writes framework-friendly outputs:
+  metrics.json   — per-design records (incl. quality_score, hotspot_contacts, rg)
+  keep_pilot.txt — the top-N pdb paths carried forward to sequence design
+
+Usage:
+  python pilot_run.py --indir <pdb_dir> --outdir <out> \
+      --target-start 490 --target-end 570 --hotspots 504,505,530,533,557 --top-n 20
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from analyze_pilot_results import RFdiffusionAnalyzer, analyze_directory
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--indir", required=True)
+    ap.add_argument("--outdir", required=True)
+    ap.add_argument("--target-start", type=int, default=490)
+    ap.add_argument("--target-end", type=int, default=570)
+    ap.add_argument("--hotspots", default="504,505,530,533,557")  # canonical set
+    ap.add_argument("--top-n", type=int, default=20)
+    a = ap.parse_args()
+
+    hotspots = [int(x) for x in a.hotspots.split(",") if x.strip()]
+    offsets = [h - a.target_start for h in hotspots]
+    analyzer = RFdiffusionAnalyzer(a.target_start, a.target_end, offsets)
+    results = analyze_directory(analyzer, a.indir, "pilot")  # already sorted by score desc
+
+    os.makedirs(a.outdir, exist_ok=True)
+    top = results[: a.top_n]
+    # normalise to the framework schema (carry the design id from the filename)
+    recs = [{"design": os.path.splitext(os.path.basename(r["file"]))[0],
+             "quality_score": r["quality_score"],
+             "hotspot_contacts": r["hotspot_contacts"],
+             "radius_gyration": r["radius_gyration"],
+             "num_residues": r["num_residues"]} for r in top]
+    with open(os.path.join(a.outdir, "metrics.json"), "w") as fh:
+        json.dump(recs, fh, indent=2)
+    with open(os.path.join(a.outdir, "keep_pilot.txt"), "w") as fh:
+        for r in top:
+            fh.write(r["file"] + "\n")
+    print(f"pilot_filter: kept top {len(top)} of {len(results)} backbones")
+
+
+if __name__ == "__main__":
+    main()

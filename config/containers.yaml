@@ -1,0 +1,25 @@
+# The ONLY place .sif paths live. Skills reference these keys, never paths,
+# so the same skill runs on local / SLURM / cloud unchanged.
+# >>> EDIT THESE to your actual .sif locations. <<<
+rfdiffusion:
+  sif: /opt/sif/rfdiffusion.sif
+  models: /opt/models/rfdiffusion        # holds Complex_beta_ckpt.pt
+proteinmpnn:
+  sif: /opt/sif/proteinmpnn.sif
+colabfold:
+  sif: /opt/sif/colabfold.sif
+  db: /opt/colabfold_db                  # only needed for colabfold complex MSA mode
+ipsae:
+  sif: /opt/sif/ipsae.sif                # DunbrackLab/IPSAE  (ipsae.py inside)
+boltz2:
+  sif: /opt/sif/boltz2.sif
+boltzgen:
+  sif: /opt/sif/boltzgen.sif             # end-to-end generator (Path B)
+# esmfold:                               # OPTIONAL faster monomer cull — add a .sif to enable
+#   sif: /opt/sif/esmfold.sif
+pilot:
+  sif: /opt/sif/biopython.sif            # any light python image with biopython + numpy
+pymol:
+  sif: /opt/sif/pymol.sif                # PyMOL (open-source/incentive) for triage_interface_pymol.py
+hotspot_finder:
+  sif: /opt/sif/hotspot_finder.sif       # biopython + a hotspot predictor (Surf2Spot/ScanNet/PeSTo)

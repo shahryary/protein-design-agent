@@ -1,0 +1,47 @@
+name: binder_design_boltzgen
+description: >
+  Path B — BoltzGen end-to-end (no RFdiffusion/pilot/ProteinMPNN/monomer cull), then the
+  shared complex tail: ColabFold complex -> PyMOL triage -> complex_gate -> Boltz-2 ->
+  ipSAE gate -> report.
+
+steps:
+  - id: hotspots                                    # step 0: define WHERE to bind
+    skill: hotspot_finder
+
+  - id: design
+    skill: boltzgen
+    after: hotspots
+    args: {n: 100, protocol: protein}               # hotspots/binder_len from the target spec
+
+  - id: predict_complex
+    skill: colabfold
+    after: design
+    args: {mode: complex}
+
+  - id: pymol_triage
+    skill: pymol_triage
+    after: predict_complex
+
+  - id: complex_gate
+    skill: analysis
+    after: pymol_triage
+    filter: "specificity_pct >= 80 and bsa >= 600 and hbonds >= 3 and clashes <= 40 and iface_plddt >= 75"
+
+  - id: refold_boltz
+    skill: boltz2
+    after: complex_gate
+
+  - id: score
+    skill: ipsae
+    after: refold_boltz
+    args: {source: boltz}
+
+  - id: gate
+    skill: analysis
+    after: score
+    filter: "ipsae > 0.7 and clashes == 0"
+
+  - id: report
+    skill: analysis
+    after: gate
+    rank_by: [ipsae]

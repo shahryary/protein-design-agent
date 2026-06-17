@@ -1,0 +1,69 @@
+name: binder_design_rfdiffusion
+description: >
+  Path A (Nipah-style binder design). RFdiffusion -> pilot_filter (backbone triage,
+  top-N) -> ProteinMPNN -> ColabFold monomer cull -> ColabFold complex ->
+  PyMOL interface triage -> complex_gate -> Boltz-2 (cif for ipSAE) -> ipSAE gate -> report.
+  pilot_filter is geometry-only (no sequence) so it runs before ProteinMPNN; fold_monomer
+  runs after ProteinMPNN, where a sequence exists to fold.
+
+steps:
+  - id: hotspots                                    # step 0: define WHERE to bind (target spec)
+    skill: hotspot_finder
+
+  - id: backbones
+    skill: rfdiffusion
+    after: hotspots
+    args: {n: 100}                                  # hotspots/binder_len come from the target spec
+
+  - id: pilot_filter                                # backbone triage: hotspots + Rg + size, top-N
+    skill: pilot_filter
+    after: backbones
+    args: {top_n: 20}                               # region + hotspots from the target spec
+
+  - id: sequences                                   # real sequence design, survivors only
+    skill: proteinmpnn
+    after: pilot_filter
+    args: {mode: dl_binder_design, seqs_per_bb: 8, temp: 0.1}
+
+  - id: fold_monomer                                # now there's a sequence to fold
+    skill: colabfold
+    after: sequences
+    args: {mode: monomer}
+
+  - id: monomer_gate
+    skill: analysis
+    after: fold_monomer
+    filter: "plddt_monomer > 80"
+
+  - id: predict_complex
+    skill: colabfold
+    after: monomer_gate
+    args: {mode: complex}
+
+  - id: pymol_triage                                # epitope specificity + BSA + Hbonds + iface pLDDT
+    skill: pymol_triage
+    after: predict_complex
+
+  - id: complex_gate                                # on-epitope, well-packed interface
+    skill: analysis
+    after: pymol_triage
+    filter: "specificity_pct >= 80 and bsa >= 600 and hbonds >= 3 and clashes <= 40 and iface_plddt >= 75"
+
+  - id: refold_boltz
+    skill: boltz2
+    after: complex_gate
+
+  - id: score
+    skill: ipsae
+    after: refold_boltz
+    args: {source: boltz}
+
+  - id: gate                                        # PRIMARY selection
+    skill: analysis
+    after: score
+    filter: "ipsae > 0.7 and clashes == 0"
+
+  - id: report
+    skill: analysis
+    after: gate
+    rank_by: [ipsae]

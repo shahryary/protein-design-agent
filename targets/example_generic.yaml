@@ -1,0 +1,11 @@
+# A new target with NO known epitope: discover it from structure with a predictor.
+name: my_target
+target_pdb: /path/to/my_target.pdb
+target_chain: A
+binder_chain: B
+binder_len: [60, 120]
+hotspot_method: predict                 # Surf2Spot / ScanNet / PeSTo -> hotspots + region
+# hotspots: []                          # left empty: filled in by hotspot_finder
+# For a target WITH a known partner in the same PDB, instead use:
+#   partner_chain: C
+#   hotspot_method: from_complex
