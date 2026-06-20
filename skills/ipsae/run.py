@@ -1,20 +1,19 @@
 """Run DunbrackLab/IPSAE on each predicted complex -> metrics.json.
 
-Scores ColabFold (pae.json + .pdb, cutoffs 15 15) or Boltz (pae.npz + .cif, 10 10).
-A small in-container shim parses ipsae.py's chain-chain table (the `max` row) into the
-normalised metrics schema; analysis.metrics also has a host-side parser (parse_ipsae_table)
-as a fallback. TODO: confirm the pae/structure filename glob your predictor writes.
+Script path from containers.yaml (key `ipsae`): `script`. Scores ColabFold (15 15) or
+Boltz (10 10); the analysis step parses the chain-chain `max` row.
 """
 from __future__ import annotations
 from core.jobspec import JobSpec, StepContext
 
 
 def build(ctx: StepContext, source="colabfold") -> JobSpec:
+    cfg = (ctx.containers or {}).get("ipsae", {})
+    script = cfg.get("script", "/app/IPSAE/score_dir.py")
     pae_cut, dist_cut = ("15", "15") if source == "colabfold" else ("10", "10")
-    # iterate predictions in prev_dir, run ipsae.py per design, collect the `max` rows
     command = [
         "bash", "-lc",
-        (f"python /app/IPSAE/score_dir.py --indir {ctx.prev_dir} --outdir {ctx.out_dir} "
+        (f"python {script} --indir {ctx.prev_dir} --outdir {ctx.out_dir} "
          f"--pae-cutoff {pae_cut} --dist-cutoff {dist_cut} --source {source} "
          f"--emit {ctx.out_dir}/metrics.json"),
     ]

@@ -5,13 +5,17 @@ description: >
   ipSAE gate -> report.
 
 steps:
-  - id: hotspots                                    # step 0: define WHERE to bind
+  - id: hotspots                                    # step 0: define WHERE to bind (OPTIONAL)
     skill: hotspot_finder
+    when: "find_hotspots or not target.get('hotspots')"   # skip if hotspots already given
 
   - id: design
     skill: boltzgen
     after: hotspots
-    args: {n: 100, protocol: protein}               # hotspots/binder_len from the target spec
+    args:
+      n: 2
+      protocol: protein-anything   # checkpoints/cache/moldir come from containers.yaml
+      # extra: ["--some_flag", "value"]
 
   - id: predict_complex
     skill: colabfold

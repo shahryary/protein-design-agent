@@ -338,11 +338,11 @@ def main():
     HOTSPOT_OFFSETS = [h - TARGET_START_RES for h in HOTSPOT_RESIDUES]
     
     PILOT_DIRS = {
-        'Prod_binders': '/mnt/hpc-scratch/hpc-bioinf/yadi/SANDBOX_OUTPUT/rfdiffusion_output_prod/prod',
-        'Prod_proven': '/mnt/hpc-scratch/hpc-bioinf/yadi/SANDBOX_OUTPUT/rfdiffusion_output_prod/proven',
-        'Beta_model': '/mnt/hpc-scratch/hpc-bioinf/yadi/SANDBOX_OUTPUT/rfdiffusion_output_prod/beta_model',
-        'Range_01': '/mnt/hpc-scratch/hpc-bioinf/yadi/SANDBOX_OUTPUT/rfdiffusion_output_prod/range01',
-        'Range_02': '/mnt/hpc-scratch/hpc-bioinf/yadi/SANDBOX_OUTPUT/rfdiffusion_output_prod/range02'
+        'Prod_binders': '/mnt/prod',
+        'Prod_proven': '/mnt/proven',
+        'Beta_model': '/mnt/beta_model',
+        'Range_01': '/mnt/range01',
+        'Range_02': '/mnt/range02'
         
     }
     print(f"Configuration:")

@@ -77,7 +77,7 @@ matter how they were generated. Diamonds are filter gates.
 
 ```mermaid
 flowchart TB
-    H["hotspot_finder<br/><i>given · from_complex · predict · pocket</i>"]
+    H["hotspot_finder · <i>optional</i><br/>from_complex · predict · pocket"]
 
     %% Path A — RFdiffusion
     H --> BB["RFdiffusion<br/>backbones"]
@@ -205,10 +205,44 @@ hotspot_method: predict        # discover the epitope from structure
 The hotspot set is defined **once** in the spec and shared by RFdiffusion, `pilot_filter`,
 and `pymol_triage` — no more disagreement between scripts.
 
+### Tuning tool parameters
+
+Each tool exposes its common parameters in the pipeline step's `args:`, with sensible
+defaults — RFdiffusion (`n`, `noise_ca`, `noise_frame`, `seed`, `contig`), ProteinMPNN
+(`mode`, `model_name`, `temps` (a list for a temperature sweep), `num_seq_per_bb`,
+`batch_size`, `save_score`, `design_chains`), BoltzGen (`n`, `protocol`), and so on. Any flag
+not named explicitly can be passed through verbatim via `extra:` (a list of raw CLI tokens),
+so you never have to edit code to set an option:
+
+```yaml
+- id: backbones
+  skill: rfdiffusion
+  args:
+    n: 5
+    noise_ca: 0.25
+    noise_frame: 0.25
+    seed: 42
+    extra: ["+inference.some_override=value"]
+```
+
+In-container fixed paths — RFdiffusion `model_dir`/`schedule_dir`, BoltzGen
+`design_ckpt`/`ifold_ckpt`/`folding_ckpt`/`cache`/`moldir`, etc. — live in
+`config/containers.yaml`, since they are properties of your image. The target spec supplies
+the contig (`target_range` or a full `contig`), chains, hotspots, and binder length. Together
+these reproduce a hand-written command exactly while keeping it adjustable per campaign.
+
 ### Finding hotspots
 
-Hotspots anchor de novo design, and their quality drives success. `hotspot_finder` supports
-four methods:
+**`hotspot_finder` is optional and skipped by default.** If your target spec already lists
+`hotspots`, the step is skipped (no container needed) and those hotspots are used directly.
+It runs only when the spec has no hotspots, or when you ask for it explicitly:
+
+```python
+# discover hotspots even if some are present:
+run_pipeline("pipelines/binder_rfdiffusion.yaml", executor, target=target, find_hotspots=True)
+```
+
+When it does run, `hotspot_finder` supports four methods:
 
 | Method | When | Status |
 |---|---|---|
@@ -260,6 +294,28 @@ container digests and seeds for a reproducible campaign.
 - `slurm` — emits an `sbatch` script per step (partition, GPUs, memory, walltime).
 - `mock` — runs no compute; fabricates plausible outputs for CI.
 
+## Configuring containers
+
+`config/containers.yaml` is the single place that adapts the framework to *your* `.sif`
+images. Skills reference a container **key** (e.g. `rfdiffusion`), never a path, and each
+entry can declare host bind-mounts and the in-container exec paths that differ per build:
+
+```yaml
+rfdiffusion:
+  sif: /opt/sif/rfdiffusion.sif
+  binds:
+    - /mnt/hpc/ai_models/model/RFDiffusion-weights:/model   # host:container mounts
+  script: /app/RFdiffusion/scripts/run_inference.py         # in-container entry point
+  ckpt:   /model/Complex_beta_ckpt.pt                        # points into the bind above
+```
+
+- **`binds`** are added to every `apptainer exec --bind` for that image, on both the local
+  and SLURM executors — this is how Singularity sees your model-weight and data directories
+  (e.g. `--bind /mnt/hpc/.../RFDiffusion-weights:/model`).
+- **Exec paths** (`script`, `binary`, `ckpt`, `script_dlbd`, `script_vanilla`,
+  `script_af2ig`, …) are read by the skill's `run.py`, with sensible defaults, so you adjust
+  them once here instead of editing code when your image lays files out differently.
+
 ## Roadmap
 
 - [ ] Survivor propagation: have gates emit a surviving-ID list the next step consumes, so
@@ -284,9 +340,9 @@ them:
 - **PyMOL** — Schrödinger, LLC · pymol.org
 - Hotspot prediction: **Surf2Spot**, **ScanNet**, **PeSTo**, **MaSIF**, **fpocket**
 
-The bundled `analyze_pilot_results.py` and `triage_interface_pymol.py` originate me and are included as the reference `pilot_filter` and
+The bundled `analyze_pilot_results.py` and `triage_interface_pymol.py` I implemented and are included as the reference `pilot_filter` and
 `pymol_triage` skills.
 
 ## License
 
-GPL-3
+See license file.

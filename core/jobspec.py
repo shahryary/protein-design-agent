@@ -18,6 +18,7 @@ class StepContext:
     target_pdb: str | None = None
     skill_dir: str | None = None  # skills/<name>/ — bound in so bundled scripts are reachable
     target: dict | None = None    # the design problem: chains, region, hotspots, thresholds…
+    containers: dict | None = None  # containers.yaml — lets a skill read its in-container paths
 
 
 @dataclass

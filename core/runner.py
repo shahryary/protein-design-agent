@@ -44,25 +44,49 @@ def _afters(step: dict) -> list[str]:
     return [] if a is None else ([a] if isinstance(a, str) else list(a))
 
 
+def _should_run(step: dict, target: dict, flags: dict) -> bool:
+    """A step runs unless its `when` expression evaluates falsey.
+
+    `when` is trusted pipeline config (like analysis filters). It sees `target` (the spec)
+    and run-level flags such as `find_hotspots`. On error it fails open (runs the step).
+    """
+    expr = step.get("when")
+    if not expr:
+        return True
+    try:
+        return bool(eval(expr, {"__builtins__": {}}, {"target": target or {}, **flags}))
+    except Exception:
+        return True
+
+
 def run_pipeline(pipeline_path: str, executor, target: dict | None = None,
-                 run_id: str | None = None, runs_dir: str = "runs") -> dict:
+                 run_id: str | None = None, runs_dir: str = "runs",
+                 find_hotspots: bool = False) -> dict:
     spec = yaml.safe_load(open(pipeline_path))
     steps = _toposort(spec["steps"])
     run_id = run_id or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     run_dir = os.path.abspath(os.path.join(runs_dir, run_id))
     os.makedirs(run_dir, exist_ok=True)
-    workdirs: dict[str, str] = {}
+    workdirs: dict[str, str | None] = {}
+    skipped: list[str] = []
     target = dict(target or {})                      # mutable: steps may enrich it (e.g. hotspots)
+    flags = {"find_hotspots": find_hotspots}
 
     for step in steps:
         sid, skill = step["id"], step["skill"]
+        prev = _afters(step)
+        prev_dir = workdirs.get(prev[0]) if prev else None
+
+        if not _should_run(step, target, flags):     # e.g. hotspots already provided
+            workdirs[sid] = prev_dir                  # transparent pass-through for downstream
+            skipped.append(sid)
+            continue
+
         out_dir = os.path.join(run_dir, sid)
         os.makedirs(out_dir, exist_ok=True)
-        prev = _afters(step)
-        prev_dir = workdirs[prev[0]] if prev else None
         skill_dir = os.path.join(SKILLS_DIR, skill)
         ctx = StepContext(run_dir, out_dir, prev_dir, target.get("target_pdb"),
-                          skill_dir, target)
+                          skill_dir, target, getattr(executor, "containers", {}))
         args = step.get("args", {}) or {}
 
         if skill == "analysis":
@@ -83,7 +107,9 @@ def run_pipeline(pipeline_path: str, executor, target: dict | None = None,
         _write_manifest(out_dir, sid, skill, args, prev)
         workdirs[sid] = out_dir
 
-    return {"run_id": run_id, "run_dir": run_dir, "steps": list(workdirs), "target": target}
+    executed = [s for s in workdirs if s not in skipped]
+    return {"run_id": run_id, "run_dir": run_dir, "steps": executed,
+            "skipped": skipped, "target": target}
 
 
 def _run_analysis(step: dict, ctx: StepContext, workdirs: dict) -> None:

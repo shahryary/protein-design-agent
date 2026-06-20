@@ -3,7 +3,8 @@ name: nipah_g_8xpy
 target_pdb: /path/to/8xpy.pdb
 target_chain: A
 binder_chain: B
-region: "490-570"                       # receptor-binding region
+region: "490-570"
+target_range: "176-602"   # target chain residue span -> RFdiffusion contig [A176-602/0 lo-hi]                       # receptor-binding region
 hotspots: [496, 504, 507, 530, 533]     # SINGLE source of truth (pilot + pymol + rfdiffusion)
 binder_len: [60, 120]
 hotspot_method: given

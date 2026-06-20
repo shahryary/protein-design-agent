@@ -36,6 +36,14 @@ class Executor:
             raise KeyError(f"No .sif configured for '{image_key}' in containers.yaml")
         return entry["sif"]
 
+    def _binds(self, image_key: str) -> list[str]:
+        """User-configured host:container mounts for this image (e.g. model weights).
+
+        containers.yaml:  rfdiffusion: {sif: ..., binds: ["/host/weights:/model"]}
+        """
+        entry = self.containers.get(image_key) or {}
+        return list(entry.get("binds", []))
+
     @staticmethod
     def _collect(out_dir: str, patterns: list[str]) -> list[str]:
         found: list[str] = []
@@ -48,9 +56,15 @@ class LocalExecutor(Executor):
     def run(self, spec: JobSpec, ctx: StepContext) -> JobResult:
         os.makedirs(ctx.out_dir, exist_ok=True)
         sif = self._sif(spec.image)
+        if not os.path.exists(sif):
+            raise FileNotFoundError(
+                f"Container image for '{spec.image}' not found at {sif} — "
+                f"set the real path in config/containers.yaml.")
         binds = ["--bind", ctx.run_dir]
         if ctx.skill_dir:
             binds += ["--bind", ctx.skill_dir]
+        for b in self._binds(spec.image):                # user mounts: weights, data, …
+            binds += ["--bind", b]
         cmd = ["apptainer", "exec", "--nv", *binds, sif, *spec.command]
         handle = uuid.uuid4().hex[:8]
         proc = subprocess.run(cmd, cwd=ctx.out_dir, capture_output=True, text=True,
@@ -65,8 +79,13 @@ class SlurmExecutor(Executor):
     def run(self, spec: JobSpec, ctx: StepContext) -> JobResult:
         os.makedirs(ctx.out_dir, exist_ok=True)
         sif = self._sif(spec.image)
+        if not os.path.exists(sif):
+            raise FileNotFoundError(
+                f"Container image for '{spec.image}' not found at {sif} — "
+                f"set the real path in config/containers.yaml.")
         inner = " ".join(spec.command)
-        bind = ctx.run_dir + (f",{ctx.skill_dir}" if ctx.skill_dir else "")
+        parts = [ctx.run_dir] + ([ctx.skill_dir] if ctx.skill_dir else []) + self._binds(spec.image)
+        bind = ",".join(parts)
         script = (
             f"#!/bin/bash\n#SBATCH -p {self.settings.get('partition', 'gpu')}\n"
             f"#SBATCH --gres=gpu:{spec.gpus}\n#SBATCH --mem={spec.mem_gb}G\n"

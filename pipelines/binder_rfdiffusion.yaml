@@ -7,13 +7,20 @@ description: >
   runs after ProteinMPNN, where a sequence exists to fold.
 
 steps:
-  - id: hotspots                                    # step 0: define WHERE to bind (target spec)
+  - id: hotspots                                    # step 0: define WHERE to bind (OPTIONAL)
     skill: hotspot_finder
+    when: "find_hotspots or not target.get('hotspots')"   # skip if hotspots already given
 
   - id: backbones
     skill: rfdiffusion
     after: hotspots
-    args: {n: 100}                                  # hotspots/binder_len come from the target spec
+    # All RFdiffusion knobs are adjustable here; contig/hotspots come from the target spec.
+    args:
+      n: 100
+      noise_ca: 0          # binder default; set 0.25 like your other campaign
+      noise_frame: 0
+      seed: 0              # recorded in provenance
+      # extra: ["+inference.something=value"]   # any extra Hydra override
 
   - id: pilot_filter                                # backbone triage: hotspots + Rg + size, top-N
     skill: pilot_filter
@@ -23,7 +30,15 @@ steps:
   - id: sequences                                   # real sequence design, survivors only
     skill: proteinmpnn
     after: pilot_filter
-    args: {mode: dl_binder_design, seqs_per_bb: 8, temp: 0.1}
+    args:
+      mode: vanilla                # or dl_binder_design
+      model_name: v_48_020
+      temps: [0.1]                 # multi-temperature sweep, e.g. [0.05, 0.12]
+      num_seq_per_bb: 8
+      batch_size: 1
+      save_score: 1
+      # design_chains: B           # defaults to the spec's binder_chain
+      # extra: ["--some_flag", "value"]
 
   - id: fold_monomer                                # now there's a sequence to fold
     skill: colabfold

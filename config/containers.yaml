@@ -1,25 +1,59 @@
-# The ONLY place .sif paths live. Skills reference these keys, never paths,
-# so the same skill runs on local / SLURM / cloud unchanged.
-# >>> EDIT THESE to your actual .sif locations. <<<
+# Container registry — the ONLY place .sif paths, host bind-mounts, and in-container
+# script/binary/checkpoint paths live. Skills reference the KEY (e.g. "rfdiffusion"),
+# never a path, so the same pipeline runs on local / SLURM / cloud unchanged.
+#
+# Each entry supports:
+#   sif    : path to the .sif image (required)
+#   binds  : host:container mounts added to `apptainer exec --bind` (weights, data, …)
+#   <paths>: in-container script / binary / checkpoint locations (differ per .sif build)
+#
+# >>> EDIT sif paths, binds, and the exec/checkpoint paths to match YOUR images. <<<
+
 rfdiffusion:
   sif: /opt/sif/rfdiffusion.sif
-  models: /opt/models/rfdiffusion        # holds Complex_beta_ckpt.pt
+  binds:
+    - /mnt/hpc/ai_models/model/RFDiffusion-weights:/model   # weights mounted at /model
+  script:       /opt/RFdiffusion/scripts/run_inference.py
+  model_dir:    /model                                      # -> inference.model_directory_path
+  schedule_dir: /tmp/tmp_schedule                           # -> +inference.schedule_directory_path
+  # ckpt: /model/Complex_beta_ckpt.pt                       # alt: -> inference.ckpt_override_path
+
 proteinmpnn:
   sif: /opt/sif/proteinmpnn.sif
+  script_vanilla: /opt/ProteinMPNN/protein_mpnn_run.py
+  script_dlbd:    /app/dl_binder_design/mpnn_fr/dl_interface_design.py
+
 colabfold:
   sif: /opt/sif/colabfold.sif
-  db: /opt/colabfold_db                  # only needed for colabfold complex MSA mode
+  binds:
+    - /mnt/hpc/ai_models/colabfold_db:/db                   # MSA DB (complex MSA mode only)
+  binary:       colabfold_batch
+  script_af2ig: /app/dl_binder_design/af2_initial_guess/predict.py
+
 ipsae:
-  sif: /opt/sif/ipsae.sif                # DunbrackLab/IPSAE  (ipsae.py inside)
+  sif: /opt/sif/ipsae.sif
+  script: /app/IPSAE/score_dir.py
+
 boltz2:
   sif: /opt/sif/boltz2.sif
+  binds:
+    - /mnt/hpc/ai_models/boltz_weights:/weights
+  binary: boltz
+
 boltzgen:
-  sif: /opt/sif/boltzgen.sif             # end-to-end generator (Path B)
-# esmfold:                               # OPTIONAL faster monomer cull — add a .sif to enable
-#   sif: /opt/sif/esmfold.sif
+  sif: /opt/sif/boltzgen.sif
+  binds:
+    - /mnt/hpc/ai_models/boltzgen:/model                    # holds checkpoints + mols/
+  binary:       boltzgen
+  cache:        /model
+  moldir:       /model/mols
+  design_ckpt:  /model/boltzgen1_diverse.ckpt
+  ifold_ckpt:   /model/boltzgen1_ifold.ckpt
+  folding_ckpt: /model/boltz2_conf_final.ckpt
+
 pilot:
-  sif: /opt/sif/biopython.sif            # any light python image with biopython + numpy
+  sif: /opt/sif/biopython.sif        # any light python image with biopython + numpy
 pymol:
-  sif: /opt/sif/pymol.sif                # PyMOL (open-source/incentive) for triage_interface_pymol.py
+  sif: /opt/sif/pymol.sif            # PyMOL for triage_interface_pymol.py
 hotspot_finder:
-  sif: /opt/sif/hotspot_finder.sif       # biopython + a hotspot predictor (Surf2Spot/ScanNet/PeSTo)
+  sif: /opt/sif/hotspot_finder.sif   # biopython + a hotspot predictor (Surf2Spot/ScanNet/PeSTo)
