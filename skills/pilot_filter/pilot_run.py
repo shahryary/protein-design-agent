@@ -26,12 +26,15 @@ def main():
     ap.add_argument("--target-start", type=int, default=490)
     ap.add_argument("--target-end", type=int, default=570)
     ap.add_argument("--hotspots", default="504,505,530,533,557")  # canonical set
+    ap.add_argument("--binder-min", type=int, default=40)
+    ap.add_argument("--binder-max", type=int, default=160)
     ap.add_argument("--top-n", type=int, default=20)
     a = ap.parse_args()
 
     hotspots = [int(x) for x in a.hotspots.split(",") if x.strip()]
     offsets = [h - a.target_start for h in hotspots]
-    analyzer = RFdiffusionAnalyzer(a.target_start, a.target_end, offsets)
+    analyzer = RFdiffusionAnalyzer(a.target_start, a.target_end, offsets,
+                                   binder_len=(a.binder_min, a.binder_max))
     results = analyze_directory(analyzer, a.indir, "pilot")  # already sorted by score desc
 
     os.makedirs(a.outdir, exist_ok=True)

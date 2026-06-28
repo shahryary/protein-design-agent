@@ -14,6 +14,7 @@ import glob
 import json
 import os
 import random
+import shlex
 import subprocess
 import time
 import uuid
@@ -44,6 +45,67 @@ class Executor:
         entry = self.containers.get(image_key) or {}
         return list(entry.get("binds", []))
 
+    # Fixed in-container mountpoints. Deep host paths (e.g. /home/you/proj/runs/<id>) often
+    # can't be created as bind targets inside an image, so we mount at simple, always-creatable
+    # paths and rewrite the commands to match.
+    WORK_MNT = "/work"      # <- run_dir (all artifacts: backbones, sequences, …)
+    SKILL_MNT = "/skill"    # <- the active skill folder (bundled scripts)
+    INPUT_MNT = "/inputs"   # <- the target PDB's directory (if it lives outside run_dir)
+
+    def _target_dir(self, ctx) -> str | None:
+        """Host directory of the target PDB, IF the target is a real file on the host.
+
+        If target_pdb is an in-container path the user manages via their own `binds`
+        (e.g. target_pdb: /data/x.pdb with a "/host/pdb:/data" bind), it won't exist on the
+        host — so we leave it untouched (no /inputs mount, no translation).
+        """
+        tp = ctx.target_pdb
+        if not tp or not os.path.isabs(tp) or not os.path.exists(tp):
+            return None
+        tdir = os.path.dirname(os.path.abspath(tp))
+        if tdir.startswith(os.path.abspath(ctx.run_dir)):
+            return None                                  # already covered by /work
+        return tdir
+
+    def _mounts(self, ctx) -> list[tuple[str, str]]:
+        """(host, container) bind pairs with FIXED mountpoints."""
+        pairs = [(os.path.abspath(ctx.run_dir), self.WORK_MNT)]
+        if ctx.skill_dir:
+            pairs.append((os.path.abspath(ctx.skill_dir), self.SKILL_MNT))
+        td = self._target_dir(ctx)
+        if td:
+            pairs.append((td, self.INPUT_MNT))
+        return pairs
+
+    def _translate(self, token: str, ctx) -> str:
+        """Rewrite host paths in a command token to their in-container mountpoints."""
+        td = self._target_dir(ctx)
+        if td:
+            token = token.replace(td, self.INPUT_MNT)
+        if ctx.skill_dir:
+            token = token.replace(os.path.abspath(ctx.skill_dir), self.SKILL_MNT)
+            token = token.replace(ctx.skill_dir, self.SKILL_MNT)
+        token = token.replace(os.path.abspath(ctx.run_dir), self.WORK_MNT)
+        token = token.replace(ctx.run_dir, self.WORK_MNT)
+        return token
+
+    def _materialize(self, spec: JobSpec, ctx) -> list[str]:
+        """In-container argv to hand apptainer.
+
+        A multi-command shell step (`bash -c "<a> ; <b> ; …"`) is written to a script file
+        in the step's out_dir and invoked as `bash /work/<sid>/_step.sh`. This is the robust
+        fix for the ';'-leak: passing a long ';'-separated string as a bare `bash -c` argument
+        lets every command after the first ';' escape into the OUTER shell (running outside the
+        container). A script file has no such quoting/escaping hazard.
+        """
+        cmd = [self._translate(t, ctx) for t in spec.command]
+        if len(cmd) >= 3 and cmd[0] == "bash" and cmd[1] in ("-c", "-lc"):
+            host_sh = os.path.join(ctx.out_dir, "_step.sh")
+            with open(host_sh, "w") as fh:
+                fh.write("#!/bin/bash\n" + cmd[2].replace(" ; ", "\n") + "\n")
+            return ["bash", self._translate(host_sh, ctx)]
+        return cmd
+
     @staticmethod
     def _collect(out_dir: str, patterns: list[str]) -> list[str]:
         found: list[str] = []
@@ -60,12 +122,13 @@ class LocalExecutor(Executor):
             raise FileNotFoundError(
                 f"Container image for '{spec.image}' not found at {sif} — "
                 f"set the real path in config/containers.yaml.")
-        binds = ["--bind", ctx.run_dir]
-        if ctx.skill_dir:
-            binds += ["--bind", ctx.skill_dir]
+        binds = []
+        for h, c in self._mounts(ctx):
+            binds += ["--bind", f"{h}:{c}"]
         for b in self._binds(spec.image):                # user mounts: weights, data, …
             binds += ["--bind", b]
-        cmd = ["apptainer", "exec", "--nv", *binds, sif, *spec.command]
+        inner = self._materialize(spec, ctx)
+        cmd = ["apptainer", "exec", "--nv", *binds, sif, *inner]
         handle = uuid.uuid4().hex[:8]
         proc = subprocess.run(cmd, cwd=ctx.out_dir, capture_output=True, text=True,
                               timeout=spec.timeout_min * 60)
@@ -83,8 +146,8 @@ class SlurmExecutor(Executor):
             raise FileNotFoundError(
                 f"Container image for '{spec.image}' not found at {sif} — "
                 f"set the real path in config/containers.yaml.")
-        inner = " ".join(spec.command)
-        parts = [ctx.run_dir] + ([ctx.skill_dir] if ctx.skill_dir else []) + self._binds(spec.image)
+        inner = " ".join(shlex.quote(t) for t in self._materialize(spec, ctx))
+        parts = [f"{h}:{c}" for h, c in self._mounts(ctx)] + self._binds(spec.image)
         bind = ",".join(parts)
         script = (
             f"#!/bin/bash\n#SBATCH -p {self.settings.get('partition', 'gpu')}\n"

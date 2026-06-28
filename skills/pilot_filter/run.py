@@ -7,12 +7,16 @@ from __future__ import annotations
 from core.jobspec import JobSpec, StepContext
 
 
-def build(ctx: StepContext, top_n=20, region=None, hotspots=None) -> JobSpec:
+def build(ctx: StepContext, top_n=20, target_range=None, hotspots=None) -> JobSpec:
     tgt = ctx.target or {}
-    region = region or tgt.get("region", "490-570")
-    start, end = [int(x) for x in region.split("-")]
+    # The target-chain residue span in the RFdiffusion output == the CONTIG target range
+    # (e.g. 176-602), NOT the epitope `region` (490-570). Chain identification (by length)
+    # and the hotspot renumbering offset both depend on this span.
+    span = target_range or tgt.get("target_range") or tgt.get("region", "490-570")
+    start, end = [int(x) for x in span.split("-")]
     hs = hotspots if hotspots is not None else tgt.get("hotspots", [])
     hotspots_str = ",".join(str(h) for h in (hs or []))
+    binder_len = tgt.get("binder_len", [60, 120])
     command = [
         "python", f"{ctx.skill_dir}/pilot_run.py",
         "--indir", ctx.prev_dir or ctx.run_dir,
@@ -20,6 +24,8 @@ def build(ctx: StepContext, top_n=20, region=None, hotspots=None) -> JobSpec:
         "--target-start", str(start),
         "--target-end", str(end),
         "--hotspots", hotspots_str,
+        "--binder-min", str(binder_len[0]),
+        "--binder-max", str(binder_len[1]),
         "--top-n", str(top_n),
     ]
     return JobSpec(image="pilot", command=command,

@@ -15,7 +15,7 @@ def build(ctx: StepContext) -> JobSpec:
     bchain = tgt.get("binder_chain", "B")
     out_tsv = f"{ctx.out_dir}/stage1_interface_report.tsv"
     command = [
-        "bash", "-lc",
+        "bash", "-c",
         (f"cd {ctx.out_dir} && pymol -cq {ctx.skill_dir}/triage_interface_pymol.py -- "
          f"{ctx.prev_dir} {out_tsv} --target-chain {tchain} --binder-chain {bchain} "
          f"--region {region} --hotspots {hotspots}"),

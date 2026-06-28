@@ -21,69 +21,66 @@ except ImportError:
 class RFdiffusionAnalyzer:
     """Analyze RFdiffusion designs with both target and binder in same file"""
     
-    def __init__(self, target_start_res, target_end_res, hotspot_offsets):
+    def __init__(self, target_start_res, target_end_res, hotspot_offsets, binder_len=(40, 160)):
         """
         Initialize analyzer
-        
+
         Args:
-            target_start_res: Original target start residue (e.g., 490)
-            target_end_res: Original target end residue (e.g., 570)
+            target_start_res: First residue of the CONTIG target range (e.g. 176) — must match
+                           the target-chain numbering in the RFdiffusion output, not the epitope.
+            target_end_res: Last residue of the contig target range (e.g. 602)
             hotspot_offsets: List of hotspot positions RELATIVE to target_start
-                           e.g., if hotspot is 504 and target starts at 490,
-                           offset is 504-490=14
+                           e.g., if hotspot is 504 and target starts at 176, offset is 328
+            binder_len: (min, max) expected binder length — used to disambiguate chains when
+                        the target length doesn't match cleanly.
         """
         self.target_start_res = target_start_res
         self.target_end_res = target_end_res
         self.target_length = target_end_res - target_start_res + 1
         self.hotspot_offsets = hotspot_offsets
+        self.binder_min, self.binder_max = binder_len
         self.parser = PDB.PDBParser(QUIET=True)
-        
+
         print(f"Analyzer initialized:")
-        print(f"  Target region: {target_start_res}-{target_end_res} ({self.target_length} residues)")
+        print(f"  Target span: {target_start_res}-{target_end_res} ({self.target_length} residues)")
         print(f"  Hotspot offsets: {hotspot_offsets}")
-    
+        print(f"  Expected binder length: {self.binder_min}-{self.binder_max}")
+
     def identify_chains(self, structure):
         """
-        Identify which chain is target and which is binder
-        
+        Identify which chain is target and which is binder, robustly.
+
+        Strategy (in order): (1) a chain whose length matches the target span; (2) otherwise
+        the chain whose length falls in the binder range is the binder and the other is target;
+        (3) otherwise assume the LARGER chain is the target. Works whether or not the target was
+        cropped, so it no longer hard-fails when the span is set differently from the output.
+
         Returns: (target_chain, binder_chain, target_renumber_offset)
         """
         chains = list(structure[0].get_chains())
         if len(chains) < 2:
             return None, None, None
-        
-        # Count residues in each chain
-        chain_info = []
+
+        info = []
         for chain in chains:
             residues = list(chain.get_residues())
-            if len(residues) > 0:
-                first_res = residues[0].id[1]
-                last_res = residues[-1].id[1]
-                chain_info.append({
-                    'chain': chain,
-                    'id': chain.id,
-                    'num_res': len(residues),
-                    'first_res': first_res,
-                    'last_res': last_res
-                })
-        
-        # Target chain should have exactly self.target_length residues
-        # or very close to it (within 2 residues)
-        target_chain = None
-        binder_chain = None
-        offset = None
-        
-        for info in chain_info:
-            if abs(info['num_res'] - self.target_length) <= 2:
-                # This is likely the target chain
-                target_chain = info['chain']
-                # Calculate renumbering offset
-                offset = info['first_res'] - self.target_start_res
+            if residues:
+                info.append({'chain': chain, 'id': chain.id, 'num_res': len(residues),
+                             'first_res': residues[0].id[1]})
+        if len(info) < 2:
+            return None, None, None
+
+        target = next((c for c in info if abs(c['num_res'] - self.target_length) <= 2), None)
+        if target is None:
+            binders = [c for c in info if self.binder_min <= c['num_res'] <= self.binder_max]
+            if len(binders) == 1:
+                binder = binders[0]
+                target = next(c for c in info if c is not binder)
             else:
-                # This is likely the binder
-                binder_chain = info['chain']
-        
-        return target_chain, binder_chain, offset
+                target = max(info, key=lambda c: c['num_res'])   # fallback: larger = target
+        binder = next(c for c in info if c is not target)
+        offset = target['first_res'] - self.target_start_res
+        return target['chain'], binder['chain'], offset
     
     def get_hotspot_coords(self, target_chain, renumber_offset):
         """
@@ -299,135 +296,6 @@ def analyze_directory(analyzer, pilot_dir, pilot_name):
     
     return results
 
-
-def print_top_designs(results, pilot_name, top_n=20):
-    """Print summary of top designs"""
-    print(f"\n{'='*60}")
-    print(f"TOP {top_n} DESIGNS: {pilot_name}")
-    print(f"{'='*60}\n")
-    
-    print(f"{'Rank':<6} {'Score':<8} {'Contacts':<10} {'MinDist':<10} {'Rg':<8} {'Size':<6} {'Clash':<7} {'File'}")
-    print("-" * 100)
-    
-    for i, design in enumerate(results[:top_n]):
-        rank = i + 1
-        score = design['quality_score']
-        contacts = design['hotspot_contacts']
-        min_dist = design['min_hotspot_dist']
-        rg = design['radius_gyration']
-        size = design['num_residues']
-        clash = design.get('clashes', 0)
-        filename = Path(design['file']).name
-        
-        print(f"{rank:<6} {score:<8.2f} {contacts:<10} {min_dist:<10.2f} {rg:<8.2f} {size:<6} {clash:<7} {filename}")
-
-
-def main():
-    """Main analysis workflow"""
-    print("\n" + "="*60)
-    print("RFdiffusion Design Analyzer - CORRECTED")
-    print("="*60 + "\n")
-    
-    # CONFIGURATION - UPDATE THESE FOR YOUR SETUP
-    TARGET_START_RES = 490  # Original target start residue
-    TARGET_END_RES = 570    # Original target end residue
-    
-    # Hotspot residues as OFFSETS from target start
-    # E.g., hotspot 504 with target starting at 490 = offset 14
-    HOTSPOT_RESIDUES = [504, 505, 530, 533, 557]
-    HOTSPOT_OFFSETS = [h - TARGET_START_RES for h in HOTSPOT_RESIDUES]
-    
-    PILOT_DIRS = {
-        'Prod_binders': '/mnt/prod',
-        'Prod_proven': '/mnt/proven',
-        'Beta_model': '/mnt/beta_model',
-        'Range_01': '/mnt/range01',
-        'Range_02': '/mnt/range02'
-        
-    }
-    print(f"Configuration:")
-    print(f"  Target region: {TARGET_START_RES}-{TARGET_END_RES}")
-    print(f"  Hotspot residues: {HOTSPOT_RESIDUES}")
-    print(f"  Hotspot offsets: {HOTSPOT_OFFSETS}")
-    print()
-    
-    # Initialize analyzer
-    analyzer = RFdiffusionAnalyzer(TARGET_START_RES, TARGET_END_RES, HOTSPOT_OFFSETS)
-    
-    # Analyze each pilot
-    all_results = {}
-    
-    for pilot_name, pilot_dir in PILOT_DIRS.items():
-        results = analyze_directory(analyzer, pilot_dir, pilot_name)
-        all_results[pilot_name] = results
-        
-        if results:
-            print_top_designs(results, pilot_name, top_n=20)
-    
-    # Summary comparison
-    print("\n" + "="*60)
-    print("SUMMARY COMPARISON")
-    print("="*60 + "\n")
-    
-    for pilot_name, results in all_results.items():
-        if results:
-            avg_score = np.mean([r['quality_score'] for r in results])
-            avg_contacts = np.mean([r['hotspot_contacts'] for r in results])
-            avg_size = np.mean([r['num_residues'] for r in results])
-            
-            print(f"{pilot_name}:")
-            print(f"  Total designs: {len(results)}")
-            print(f"  Avg quality score: {avg_score:.2f}")
-            print(f"  Avg hotspot contacts: {avg_contacts:.2f}")
-            print(f"  Avg binder size: {avg_size:.1f} residues")
-            print(f"  Best score: {results[0]['quality_score']:.2f}")
-            print()
-    
-    # Save results
-    print("\nSaving results...")
-    
-    # Convert numpy types for JSON
-    def convert_types(obj):
-        if isinstance(obj, dict):
-            return {k: convert_types(v) for k, v in obj.items()}
-        elif isinstance(obj, list):
-            return [convert_types(item) for item in obj]
-        elif isinstance(obj, (np.integer, np.floating)):
-            return float(obj)
-        return obj
-    
-    results_native = convert_types(all_results)
-    
-    with open('pilot_analysis_results_CORRECTED.json', 'w') as f:
-        json.dump(results_native, f, indent=2)
-    
-    print("✓ Results saved to: pilot_analysis_results_CORRECTED.json")
-    
-    # Recommendation
-    print("\n" + "="*60)
-    print("RECOMMENDATION")
-    print("="*60 + "\n")
-    
-    best_pilot = max(all_results.items(),
-                     key=lambda x: x[1][0]['quality_score'] if x[1] else -999)
-    
-    if best_pilot[1]:
-        print(f"Best performing pilot: {best_pilot[0]}")
-        print(f"Top score: {best_pilot[1][0]['quality_score']:.2f}")
-        print(f"Top contacts: {best_pilot[1][0]['hotspot_contacts']}")
-        
-        avg_contacts = np.mean([r['hotspot_contacts'] for r in best_pilot[1]])
-        
-        if avg_contacts >= 3:
-            print(f"\n✅ EXCELLENT! Average {avg_contacts:.1f} hotspot contacts")
-            print(f"Recommendation: Scale up {best_pilot[0]} to 10,000+ designs for production")
-        elif avg_contacts >= 2:
-            print(f"\n⚠️  GOOD! Average {avg_contacts:.1f} hotspot contacts")
-            print(f"Recommendation: Scale up with minor parameter adjustments")
-        else:
-            print(f"\n❌ Needs improvement. Average {avg_contacts:.1f} hotspot contacts")
-            print(f"Recommendation: Adjust hotspots or parameters before scaling")
-
-
-if __name__ == "__main__":
-    main()
+# NOTE: this module is used as a library by pilot_run.py (RFdiffusionAnalyzer +
+# analyze_directory). The former standalone main()/PILOT_DIRS demo (which pointed at
+# hardcoded scratch paths) has been removed; configure runs via the target spec instead.

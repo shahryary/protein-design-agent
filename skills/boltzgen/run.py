@@ -27,6 +27,6 @@ def build(ctx: StepContext, n=2, protocol="protein-anything", extra=None) -> Job
              f"--cache {cache} --moldir {moldir} --num_designs {n} "
              f"--design_checkpoints {design_ckpt} --inverse_fold_checkpoint {ifold_ckpt} "
              f"--folding_checkpoint {folding_ckpt} {extra_str}").strip()
-    return JobSpec(image="boltzgen", command=["bash", "-lc", inner],
+    return JobSpec(image="boltzgen", command=["bash", "-c", inner],
                    outputs=["*.cif", "*.pdb"], gpus=1, mem_gb=32, timeout_min=240,
                    name="boltzgen")

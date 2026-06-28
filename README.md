@@ -294,6 +294,25 @@ container digests and seeds for a reproducible campaign.
 - `slurm` — emits an `sbatch` script per step (partition, GPUs, memory, walltime).
 - `mock` — runs no compute; fabricates plausible outputs for CI.
 
+### In-container paths and mountpoints
+
+Apptainer can't always create a deep host path (e.g. `/home/you/proj/runs/<id>`) as a bind
+target inside an image, so the executors mount at **fixed mountpoints** and rewrite commands
+to match:
+
+| Host | Mounted at | Holds |
+|---|---|---|
+| `run_dir` | `/work` | all run artifacts (backbones, sequences, predictions) |
+| the active skill folder | `/skill` | bundled scripts (e.g. `pilot_run.py`) |
+| the target PDB's directory | `/inputs` | the input structure |
+
+You never write these paths yourself — skills emit host paths and the executor translates
+them. **But the tool/script paths in `config/containers.yaml` (`script`, `script_vanilla`,
+`binary`, `ckpt`, …) are *in-container* paths specific to YOUR image and are NOT translated.**
+The defaults (e.g. `/opt/ProteinMPNN/protein_mpnn_run.py`) are guesses — set each to where the
+tool actually lives inside your `.sif`, e.g. `apptainer exec your.sif which colabfold_batch`
+or `apptainer exec your.sif ls /path/to/ProteinMPNN`.
+
 ## Configuring containers
 
 `config/containers.yaml` is the single place that adapts the framework to *your* `.sif`
@@ -340,9 +359,10 @@ them:
 - **PyMOL** — Schrödinger, LLC · pymol.org
 - Hotspot prediction: **Surf2Spot**, **ScanNet**, **PeSTo**, **MaSIF**, **fpocket**
 
-The bundled `analyze_pilot_results.py` and `triage_interface_pymol.py` I implemented and are included as the reference `pilot_filter` and
+The bundled `analyze_pilot_results.py` and `triage_interface_pymol.py` originate from a
+Nipah binder-design campaign that I implemened and are included as the reference `pilot_filter` and
 `pymol_triage` skills.
 
 ## License
 
-See license file.
+See `LICENSE` file.

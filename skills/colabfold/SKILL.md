@@ -1,28 +1,24 @@
 ---
 name: colabfold
-description: Predict structures with AlphaFold2 via ColabFold. Use in `monomer` mode for the cheap binder foldability cull after ProteinMPNN, and in `complex` mode to predict the binder-target complex and emit the full PAE matrix that the ipSAE step needs. The hard validation/filter stage of binder design.
-compatibility: requires the colabfold .sif (key `colabfold`). af2_initial_guess mode also needs the dl_binder_design scripts inside the image.
+description: Fold sequences with ColabFold/AF2 in three modes — monomer (cull ProteinMPNN binders by pLDDT), complex (predict target:binder multimer with full PAE for ipSAE), af2_initial_guess. Each mode preps its own input FASTA, runs colabfold_batch, and parses outputs into metrics.json.
+compatibility: needs colabfold_batch + params in the `colabfold` image. Set containers.yaml `colabfold.data` to the params/DB mount (-> --data) and bind it via `binds`. The bundled colabfold_io.py does prep/parse.
 ---
 
-# ColabFold (AF2) — folding & complex prediction
+# colabfold — folding + culling
 
-## Modes (`mode=`)
-- `monomer`: fold the binder **alone**, single-sequence (no MSA). Cheap pre-cull — keep
-  designs whose monomer folds confidently (pLDDT > 80, ideally also low RMSD to the
-  RFdiffusion backbone). Run this before the expensive complex step.
-- `complex` (default): full multimer prediction. **Writes the PAE json** consumed by the
-  ipSAE step. Use this — not af2_initial_guess — whenever ipSAE scoring follows.
-- `af2_initial_guess`: dl_binder_design fast complex path. Produces summary scores only
-  (no full PAE matrix), so it cannot feed ipSAE. Use only if you score on iPAE directly.
+Driven by the bundled `colabfold_io.py` (prep -> colabfold_batch -> parse), so the runner
+only ever sees a clean job. Key behaviours:
 
-## Why ProteinMPNN must come first
-AF2 needs a sequence; an RFdiffusion backbone has none. Order is always
-RFdiffusion -> ProteinMPNN -> (monomer cull) -> complex.
+- **monomer**: gathers ProteinMPNN designs from `temp_*/seqs/*.fa` and **skips the first
+  record in each file** (the poly-glycine RFdiffusion placeholder). Every kept sequence gets
+  a provenance id `bb_<i>__T<temp>_s<sample>` so you always know which backbone, temperature
+  and sample it came from. Folds single-sequence and writes `plddt_monomer` + the binder
+  `sequence` into metrics.json (the sequence is threaded downstream).
+- **complex**: takes the monomer-gate survivors (which still carry their `sequence`), builds
+  `target:binder` multimer FASTAs, and folds them — writing the full PAE json that ipSAE
+  needs. The target sequence comes from the spec (`target_seq`/`target_fasta`) or, by default,
+  is read from a backbone's target chain under `/work` (robust even when the container's
+  `/data` is the ColabFold DB rather than your PDBs).
 
-## Faster alternative for the cull
-ESMFold is single-sequence and much faster than ColabFold; for de novo binders (no
-meaningful MSA) it is ideal for the monomer cull. Add an `esmfold` .sif + skill to swap it in.
-
-## Output
-- monomer: binder PDBs + per-design pLDDT.
-- complex: complex PDBs + `*predicted_aligned_error*.json` (the PAE matrix for ipSAE).
+`--data` is added automatically from containers.yaml `colabfold.data`. Use `msa_mode` /
+`num_recycle` args (or `extra`) to tune.

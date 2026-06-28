@@ -12,7 +12,7 @@ def build(ctx: StepContext, source="colabfold") -> JobSpec:
     script = cfg.get("script", "/app/IPSAE/score_dir.py")
     pae_cut, dist_cut = ("15", "15") if source == "colabfold" else ("10", "10")
     command = [
-        "bash", "-lc",
+        "bash", "-c",
         (f"python {script} --indir {ctx.prev_dir} --outdir {ctx.out_dir} "
          f"--pae-cutoff {pae_cut} --dist-cutoff {dist_cut} --source {source} "
          f"--emit {ctx.out_dir}/metrics.json"),
