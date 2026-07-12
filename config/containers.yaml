@@ -12,7 +12,7 @@
 rfdiffusion:
   sif: /opt/sif/rfdiffusion.sif
   binds:
-    - /mnt/hpc/ai_models/model/RFDiffusion-weights:/model   # weights mounted at /model
+    - /mnt/RFDiffusion-weights:/model   # weights mounted at /model
   script:       /opt/RFdiffusion/scripts/run_inference.py
   model_dir:    /model                                      # -> inference.model_directory_path
   schedule_dir: /tmp/tmp_schedule                           # -> +inference.schedule_directory_path
@@ -26,13 +26,13 @@ proteinmpnn:
 colabfold:
   sif: /opt/sif/colabfold.sif
   binds:
-    - /mnt/hpc/ai_models/colabfold_db:/data           # ColabFold params/DB (mounted at /data)
+    - /mnt/colabfold_db:/data           # ColabFold params/DB (mounted at /data)
   binary:       colabfold_batch
   data:         /data                                  # -> colabfold_batch --data /data
   script_af2ig: /app/dl_binder_design/af2_initial_guess/predict.py
 
 ipsae:
-  sif: /mnt/hpc-scratch/hpc-rd-knowledgedisc/PI_TF_pipelines/protein-interface-analysis/images/dimer.sif
+  sif: /mnt/images/dimer.sif
   # IPSAE is bundled in the skill (clone into skills/ipsae/IPSAE) and mounted at /skill,
   # so any numpy-capable image works — no dedicated ipsae .sif needed.
   script: /skill/IPSAE/ipsae.py        # bundled DunbrackLab ipsae.py (npz cif pae dist)
@@ -40,7 +40,7 @@ ipsae:
 boltz2:
   sif: /opt/sif/boltz2.sif
   binds:
-    - /mnt/omics/export/tools/mo_tools/boltz/model:/model    # Boltz weights cache
+    - /mnt//boltz/model:/model    # Boltz weights cache
   binary: boltz
   cache:  /model                                             # -> boltz predict --cache /model
 
