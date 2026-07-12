@@ -359,10 +359,10 @@ them:
 - **PyMOL** — Schrödinger, LLC · pymol.org
 - Hotspot prediction: **Surf2Spot**, **ScanNet**, **PeSTo**, **MaSIF**, **fpocket**
 
-The bundled `analyze_pilot_results.py` and `triage_interface_pymol.py` originate from a
-Nipah binder-design campaign that I implemened and are included as the reference `pilot_filter` and
+The bundled `analyze_pilot_results.py` and `triage_interface_pymol.py` added bymyself and are included as the reference `pilot_filter` and
 `pymol_triage` skills.
 
 ## License
 
-See `LICENSE` file.
+see `LICENSE`. Note that the orchestrated tools carry
+their own licenses.

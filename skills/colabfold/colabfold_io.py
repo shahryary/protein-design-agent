@@ -49,13 +49,13 @@ def chain_seq(pdb, chain):
 
 
 def _design_id(stem, header):
-    """bb_0__T0p12_s1 from filename stem + a '>T=0.12, sample=1, ...' header."""
+    """bb_0_T0p12_s1 from filename stem + a '>T=0.12, sample=1, ...' header (single '_')."""
     t = re.search(r"T=([0-9.]+)", header)
     s = re.search(r"sample=(\d+)", header)
     tag = []
     if t: tag.append("T" + t.group(1))
     if s: tag.append("s" + s.group(1))
-    return _safe(stem + ("__" + "_".join(tag) if tag else "__" + header.split(",")[0]))
+    return _safe(stem + ("_" + "_".join(tag) if tag else "_" + header.split(",")[0]))
 
 
 def prep_monomer(indir, out):

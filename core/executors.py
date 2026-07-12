@@ -128,7 +128,8 @@ class LocalExecutor(Executor):
         for b in self._binds(spec.image):                # user mounts: weights, data, …
             binds += ["--bind", b]
         inner = self._materialize(spec, ctx)
-        cmd = ["apptainer", "exec", "--nv", *binds, sif, *inner]
+        nv = ["--nv"] if spec.gpus else []               # GPU binds only when needed
+        cmd = ["apptainer", "exec", *nv, *binds, sif, *inner]
         handle = uuid.uuid4().hex[:8]
         proc = subprocess.run(cmd, cwd=ctx.out_dir, capture_output=True, text=True,
                               timeout=spec.timeout_min * 60)
@@ -149,12 +150,14 @@ class SlurmExecutor(Executor):
         inner = " ".join(shlex.quote(t) for t in self._materialize(spec, ctx))
         parts = [f"{h}:{c}" for h, c in self._mounts(ctx)] + self._binds(spec.image)
         bind = ",".join(parts)
+        nv = "--nv " if spec.gpus else ""                # GPU binds only when needed
+        gres = f"#SBATCH --gres=gpu:{spec.gpus}\n" if spec.gpus else ""
         script = (
             f"#!/bin/bash\n#SBATCH -p {self.settings.get('partition', 'gpu')}\n"
-            f"#SBATCH --gres=gpu:{spec.gpus}\n#SBATCH --mem={spec.mem_gb}G\n"
+            f"{gres}#SBATCH --mem={spec.mem_gb}G\n"
             f"#SBATCH -t {self.settings.get('time', '04:00:00')}\n"
             f"#SBATCH -o {ctx.out_dir}/slurm-%j.out\n"
-            f"apptainer exec --nv --bind {bind} {sif} {inner}\n"
+            f"apptainer exec {nv}--bind {bind} {sif} {inner}\n"
         )
         sbatch = os.path.join(ctx.out_dir, "job.sbatch")
         with open(sbatch, "w") as fh:

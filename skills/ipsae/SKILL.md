@@ -1,28 +1,13 @@
 ---
 name: ipsae
-description: Score predicted binder-target complexes with ipSAE (DunbrackLab/IPSAE) — the primary interface metric for selecting binder designs. Use immediately after any complex prediction (ColabFold or Boltz). Emits ipSAE plus pDockQ, pDockQ2 and LIS in one pass, and works on both AF2 PAE json and Boltz npz, so the same metric scores every predictor.
-compatibility: requires the ipsae .sif (key `ipsae`) containing ipsae.py and numpy.
+description: Primary interface selection metric (DunbrackLab ipSAE) computed on each predicted complex. Reads the PAE + structure (ColabFold PAE json @15 15, or Boltz pae npz + mmCIF @10 10) and yields ipSAE, pDockQ2, LIS, ipTM for gating and tie-breaking.
+compatibility: clone DunbrackLab/IPSAE into skills/ipsae/IPSAE (see SETUP_IPSAE.md); it is mounted at /skill/IPSAE/ipsae.py, so any numpy image works (no dedicated ipsae .sif). The bundled ipsae_run.py finds each prediction's pae/cif/confidence files and runs ipsae.py.
 ---
 
-# ipSAE — interface scoring for selection
+# ipsae — interface confidence
 
-ipSAE is an interface-focused score derived from the PAE matrix; it discriminates real
-interfaces better than raw ipTM. This is the project's main go/no-go metric (keep ipSAE > 0.7).
-
-## Invocation
-`python ipsae.py <pae_file> <structure> <pae_cutoff> <dist_cutoff>`
-- ColabFold/AF2: `... pae.json model.pdb 15 15`
-- Boltz: `... pae.npz model.cif 10 10`
-
-So the same skill scores both the ColabFold complex step and the Boltz-2 consensus step —
-consistent metric across predictors.
-
-## Output (chain-chain table)
-Columns include `ipSAE`, `ipSAE_d0chn`, `ipSAE_d0dom`, `ipTM_af`, `pDockQ`, `pDockQ2`, `LIS`.
-For a 2-chain binder-target use the `Type == max` row. The wrapper parses this into
-`metrics.json` records: `{design, ipsae, pdockq2, lis}`, and the analysis step adds the
-interchain clash count and applies the gate.
-
-## Requirement on the upstream step
-ipSAE needs the **full PAE matrix**, so the prediction step must be ColabFold `complex`
-mode (or Boltz with PAE export) — not af2_initial_guess.
+`ipsae_run.py` walks the upstream predictions, and for each finds `pae_*_model_0.npz`,
+`*_model_0.cif`, and `confidence_*_model_0.json`, copies the confidence json alongside the
+cif (ipsae expects it locally), runs `python <ipsae.py> <npz> <cif> <pae_cut> <dist_cut>`,
+and parses the summary table for the best (max) ipSAE plus pDockQ2 / LIS / ipTM into
+metrics.json. Cutoffs default to 10 10 for Boltz and 15 15 for ColabFold (`source` arg).
