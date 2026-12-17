@@ -1,10 +1,4 @@
-"""Pipeline runner.
-
-Loads a pipeline YAML, topologically orders the steps by their `after` edges,
-and runs each one. Container steps go through the Executor; `analysis` steps run
-in-process (filter / rank / report). Every step writes a provenance manifest so a
-run is reproducible — the whole point for a published scientific tool.
-"""
+"""Run a trusted workflow in dependency order and record completed steps."""
 from __future__ import annotations
 import json
 import os
@@ -15,16 +9,26 @@ import yaml
 
 from .jobspec import StepContext
 from .skills import load_build, SKILLS_DIR
+from .target import load_panel, validate_id
 from skills.analysis import metrics as A
 
 
 def _toposort(steps: list[dict]) -> list[dict]:
-    by_id = {s["id"]: s for s in steps}
+    by_id = {}
+    for step in steps:
+        sid = step["id"]
+        validate_id(sid, "step")
+        validate_id(step["skill"], "skill")
+        if sid in by_id:
+            raise ValueError(f"duplicate step id: {sid}")
+        by_id[sid] = step
     done, order = set(), []
 
     def visit(sid, stack):
         if sid in done:
             return
+        if sid not in by_id:
+            raise ValueError(f"unknown dependency: {sid}")
         if sid in stack:
             raise ValueError(f"cycle through step '{sid}'")
         stack.add(sid)
@@ -48,28 +52,42 @@ def _should_run(step: dict, target: dict, flags: dict) -> bool:
     """A step runs unless its `when` expression evaluates falsey.
 
     `when` is trusted pipeline config (like analysis filters). It sees `target` (the spec)
-    and run-level flags such as `find_hotspots`. On error it fails open (runs the step).
+    and run-level flags such as `find_hotspots`. Invalid conditions stop execution.
     """
     expr = step.get("when")
-    if not expr:
+    if isinstance(expr, bool):
+        return expr
+    if expr is None:
         return True
     try:
         return bool(eval(expr, {"__builtins__": {}}, {"target": target or {}, **flags}))
-    except Exception:
-        return True
+    except Exception as exc:
+        raise ValueError(f"Invalid condition for step {step['id']!r}") from exc
 
 
 def run_pipeline(pipeline_path: str, executor, target: dict | None = None,
                  run_id: str | None = None, runs_dir: str = "runs",
-                 find_hotspots: bool = False) -> dict:
-    spec = yaml.safe_load(open(pipeline_path))
+                 find_hotspots: bool = False, resume: bool = False) -> dict:
+    """Skip completed steps on resume, replaying any recorded target updates."""
+    if resume and not run_id:
+        raise ValueError("Resume requires an existing run ID")
+    with open(pipeline_path) as fh:
+        spec = yaml.safe_load(fh)
     steps = _toposort(spec["steps"])
     run_id = run_id or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+    validate_id(run_id, "run")
     run_dir = os.path.abspath(os.path.join(runs_dir, run_id))
-    os.makedirs(run_dir, exist_ok=True)
+    if resume and not os.path.isdir(run_dir):
+        raise ValueError("Cannot resume a run that does not exist")
+    panel = load_panel(target or {})
+    os.makedirs(run_dir, exist_ok=resume)
     workdirs: dict[str, str | None] = {}
     skipped: list[str] = []
-    target = dict(target or {})                      # mutable: steps may enrich it (e.g. hotspots)
+    # Normalise the target spec into a panel, then hand skills the projected view:
+    # generation-side skills keep reading the flat legacy keys (target_pdb, hotspots, …)
+    # taken from the design member, while evaluation-side skills read `panel`.
+    print(f"  target: {panel.summary()}")
+    target = panel.as_design_spec()                  # mutable: steps may enrich it
     flags = {"find_hotspots": find_hotspots}
 
     for step in steps:
@@ -84,6 +102,19 @@ def run_pipeline(pipeline_path: str, executor, target: dict | None = None,
 
         out_dir = os.path.join(run_dir, sid)
         os.makedirs(out_dir, exist_ok=True)
+
+        if resume and os.path.exists(os.path.join(out_dir, "_manifest.json")):
+            # Completed in an earlier attempt. Still apply any target enrichment it recorded
+            # (e.g. hotspot_finder's residues), or downstream steps would silently lose it.
+            upd_r = os.path.join(out_dir, "target_update.json")
+            if os.path.exists(upd_r):
+                data_r = json.load(open(upd_r))
+                if isinstance(data_r, dict):
+                    target.update(data_r)
+            print(f"  [{sid}] resume: already complete, skipping")
+            workdirs[sid] = out_dir
+            skipped.append(sid)
+            continue
         skill_dir = os.path.join(SKILLS_DIR, skill)
         ctx = StepContext(run_dir, out_dir, prev_dir, target.get("target_pdb"),
                           skill_dir, target, getattr(executor, "containers", {}))
@@ -113,17 +144,56 @@ def run_pipeline(pipeline_path: str, executor, target: dict | None = None,
 
 
 def _run_analysis(step: dict, ctx: StepContext, workdirs: dict) -> None:
+    """Apply the configured filters and ranking rules or write a report."""
     prev = _afters(step)
-    if "filter" in step:                                  # gate node
+
+    if "panel" in step:                                   # counter-screening gate
+        cfg = step["panel"] or {}
         recs = A.load_metrics(workdirs[prev[0]])
-        kept = A.apply_filter(recs, step["filter"])
+        kept, verdicts = A.panel_gate(
+            recs, cfg["binds"],
+            require_positives=cfg.get("require_positives", "all"),
+            forbid_negatives=cfg.get("forbid_negatives", True))
+        A.write_verdicts(ctx.out_dir, verdicts)
+        n_designs = len(verdicts)
+        missed = sum(1 for v in verdicts if v["reason"] == "missed_positives")
+        promiscuous = sum(1 for v in verdicts if v["reason"] == "bound_negatives")
+        if "top_n" in step:
+            kept = A.rank(kept, step.get("rank_by", ["ipsae"]))[: int(step["top_n"])]
         A.write_metrics(ctx.out_dir, kept)
+        print(f"  [{step['id']}] panel: {n_designs} designs -> {len(kept)} kept "
+              f"({missed} missed a positive, {promiscuous} bound a negative)")
+        if not kept and n_designs:
+            print(f"  [{step['id']}] WARNING: no design satisfied the panel. "
+                  f"Check panel_verdicts.json — if most are 'bound_negatives' the "
+                  f"epitope may not be selective; if 'missed_positives', it may not "
+                  f"be conserved across the positives.")
+        return
+
+    is_gate = "filter" in step or "top_n" in step
+    if is_gate:
+        recs = A.load_metrics(workdirs[prev[0]])
+        n_in = len(recs)
+        if "filter" in step:
+            recs = A.apply_filter(recs, step["filter"])
+        n_filtered = len(recs)
+        if "top_n" in step:
+            recs = A.rank(recs, step.get("rank_by", ["ipsae"]))[: int(step["top_n"])]
+        print(f"  [{step['id']}] {n_in} -> {n_filtered} after filter"
+              f" -> {len(recs)} kept")
+        A.write_metrics(ctx.out_dir, recs)
+        if not recs and n_in:
+            print(f"  [{step['id']}] WARNING: gate removed every design "
+                  f"({n_in} in). Loosen the threshold or inspect upstream metrics.")
     elif "rank_by" in step:                               # report node
         merged = A.merge_consensus(*[A.load_metrics(workdirs[p]) for p in prev])
         ranked = A.rank(merged, step["rank_by"])
         A.write_report(ctx.out_dir, ranked)
+        print(f"  [{step['id']}] report: {len(ranked)} designs ranked by "
+              f"{', '.join(step['rank_by'])}")
     else:
-        raise ValueError(f"analysis step '{step['id']}' needs 'filter' or 'rank_by'")
+        raise ValueError(
+            f"analysis step '{step['id']}' needs 'filter', 'top_n', 'panel', or 'rank_by'")
 
 
 def _write_manifest(out_dir, sid, skill, args, prev) -> None:

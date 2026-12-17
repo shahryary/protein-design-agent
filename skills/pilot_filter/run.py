@@ -10,9 +10,14 @@ from core.jobspec import JobSpec, StepContext
 def build(ctx: StepContext, top_n=20, target_range=None, hotspots=None) -> JobSpec:
     tgt = ctx.target or {}
     # The target-chain residue span in the RFdiffusion output == the CONTIG target range
-    # (e.g. 176-602), NOT the epitope `region` (490-570). Chain identification (by length)
+    # (e.g. 1-100), NOT the epitope `region` (21-55). Chain identification (by length)
     # and the hotspot renumbering offset both depend on this span.
-    span = target_range or tgt.get("target_range") or tgt.get("region", "490-570")
+    span = target_range or tgt.get("target_range") or tgt.get("region")
+    if not span:
+        raise ValueError(
+            "pilot_filter: no `target_range` or `region` on the target spec. Set one — "
+            "there is no default, because a stale span from another campaign silently "
+            "scores contacts against the wrong residues.")
     start, end = [int(x) for x in span.split("-")]
     hs = hotspots if hotspots is not None else tgt.get("hotspots", [])
     hotspots_str = ",".join(str(h) for h in (hs or []))

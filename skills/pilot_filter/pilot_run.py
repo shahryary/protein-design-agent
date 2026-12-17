@@ -8,7 +8,7 @@ dir, selects the top-N by quality_score, and writes framework-friendly outputs:
 
 Usage:
   python pilot_run.py --indir <pdb_dir> --outdir <out> \
-      --target-start 490 --target-end 570 --hotspots 504,505,530,533,557 --top-n 20
+      --target-start <lo> --target-end <hi> --hotspots <r1,r2,...> --top-n 20
 """
 import argparse
 import json
@@ -25,7 +25,9 @@ def main():
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--target-start", type=int, default=490)
     ap.add_argument("--target-end", type=int, default=570)
-    ap.add_argument("--hotspots", default="504,505,530,533,557")  # canonical set
+    # No default: these are target-specific residues and a leftover set from another
+    # campaign scores contacts against the wrong positions without any error.
+    ap.add_argument("--hotspots", default="")
     ap.add_argument("--binder-min", type=int, default=40)
     ap.add_argument("--binder-max", type=int, default=160)
     ap.add_argument("--top-n", type=int, default=20)

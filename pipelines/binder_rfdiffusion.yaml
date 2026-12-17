@@ -1,46 +1,45 @@
 name: binder_design_rfdiffusion
 description: >
-  Path A (Nipah-style binder design). RFdiffusion -> pilot_filter (backbone triage,
-  top-N) -> ProteinMPNN -> ColabFold monomer cull -> ColabFold complex ->
-  PyMOL interface triage -> complex_gate -> Boltz-2 (cif for ipSAE) -> ipSAE gate -> report.
-  pilot_filter is geometry-only (no sequence) so it runs before ProteinMPNN; fold_monomer
-  runs after ProteinMPNN, where a sequence exists to fold.
+  Path A. RFdiffusion (seed fan-out) -> pilot_filter (backbone triage, geometry only)
+  -> ProteinMPNN -> ColabFold monomer cull -> ColabFold complex -> PyMOL interface
+  triage -> complex_gate -> Boltz-2 refold -> ipSAE -> ranked report.
+  pilot_filter is geometry-only (no sequence) so it runs before ProteinMPNN;
+  fold_monomer runs after, where a sequence exists to fold.
 
 steps:
-  - id: hotspots                                    # step 0: define WHERE to bind (OPTIONAL)
+  - id: hotspots                                    # step 0: define WHERE to bind (optional)
     skill: hotspot_finder
-    when: "find_hotspots or not target.get('hotspots')"   # skip if hotspots already given
+    when: "find_hotspots or not target.get('hotspots')"
 
   - id: backbones
     skill: rfdiffusion
     after: hotspots
-    # All RFdiffusion knobs are adjustable here; contig/hotspots come from the target spec.
     args:
-      n: 100
-      noise_ca: 0          # binder default; set 0.25 like your other campaign
-      noise_frame: 0
-      seed: 0              # recorded in provenance
-      # extra: ["+inference.something=value"]   # any extra Hydra override
+      n: 400            # total backbones
+      seeds: 8          # split across 8 array tasks = 8 GPUs, distinct seeds
+      seed0: 0
+      noise_ca: 0.0     # 0.0 = geometric fidelity; use 0.25 for the diversity arm
+      noise_frame: 0.0
+      throttle: 6       # concurrent array tasks — the GPU pool is shared
+      walltime_min: 720
 
-  - id: pilot_filter                                # backbone triage: hotspots + Rg + size, top-N
+  - id: pilot_filter                                # backbone triage: hotspots + Rg + size
     skill: pilot_filter
     after: backbones
-    args: {top_n: 20}                               # region + hotspots from the target spec
+    args: {top_n: 60}
 
-  - id: sequences                                   # real sequence design, survivors only
+  - id: sequences                                   # sequence design, survivors only
     skill: proteinmpnn
     after: pilot_filter
     args:
-      mode: vanilla                # or dl_binder_design
+      mode: vanilla                  # or dl_binder_design, if your image ships it
       model_name: v_48_020
-      temps: [0.1]                 # multi-temperature sweep, e.g. [0.05, 0.12]
+      temps: [0.1, 0.2]              # temperature sweep -> sequence diversity
       num_seq_per_bb: 8
       batch_size: 1
       save_score: 1
-      # design_chains: B           # defaults to the spec's binder_chain
-      # extra: ["--some_flag", "value"]
 
-  - id: fold_monomer                                # now there's a sequence to fold
+  - id: fold_monomer                                # does the binder fold on its own?
     skill: colabfold
     after: sequences
     args: {mode: monomer}
@@ -55,16 +54,20 @@ steps:
     after: monomer_gate
     args: {mode: complex}
 
-  - id: pymol_triage                                # epitope specificity + BSA + Hbonds + iface pLDDT
+  - id: pymol_triage                                # epitope specificity, BSA, Hbonds
     skill: pymol_triage
     after: predict_complex
 
-  - id: complex_gate                                # on-epitope, well-packed interface
+  - id: complex_gate                                # on-epitope AND well-packed
     skill: analysis
     after: pymol_triage
-    filter: "specificity_pct >= 80 and bsa >= 600 and hbonds >= 3 and clashes <= 40 and iface_plddt >= 75"
+    # Absolute part: reject designs binding the wrong face or barely touching.
+    # Relative part: of what remains, carry the 120 best interfaces forward.
+    filter: "specificity_pct >= 70 and bsa >= 500 and hbonds >= 2 and clashes <= 40"
+    top_n: 120
+    rank_by: [iface_plddt, bsa]
 
-  - id: refold_boltz
+  - id: refold_boltz                                # orthogonal predictor, cif for ipSAE
     skill: boltz2
     after: complex_gate
 
@@ -76,7 +79,10 @@ steps:
   - id: gate                                        # PRIMARY selection
     skill: analysis
     after: score
-    filter: "ipsae > 0.7 and clashes == 0"
+    # No absolute ipSAE floor beyond rejecting clashing/non-interacting models.
+    filter: "clashes == 0 and ipsae > 0.3"
+    top_n: 60
+    rank_by: [ipsae]
 
   - id: report
     skill: analysis

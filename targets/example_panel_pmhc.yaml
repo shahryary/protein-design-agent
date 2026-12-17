@@ -1,0 +1,33 @@
+# EXAMPLE — a peptide-MHC specificity panel. Paths are placeholders.
+#
+# The hard part of pMHC is that binding the MHC is easy and useless: the design must
+# read the PEPTIDE. So the counter-targets are the same MHC presenting DIFFERENT
+# peptides. A design that binds all of them is a pan-MHC binder, not a specific one —
+# and it will score well on interface confidence, which is exactly why the negative
+# members have to be there.
+
+name: example_pmhc
+binder_chain: D                # heavy chain A, b2m B, peptide C, binder D
+binder_len: [60, 100]
+
+design_against: target_pmhc
+
+panel:
+  target_pmhc:
+    role: positive
+    pdb: /example/hla_a0201_TARGETPEP.pdb
+    chain: A
+    region: "1-180"            # peptide-binding groove
+    hotspots: []               # prefer from_complex hotspots off the TCR co-structure
+  decoy_pep1:
+    role: negative
+    pdb: /example/hla_a0201_DECOY1.pdb
+    chain: A
+  decoy_pep2:
+    role: negative
+    pdb: /example/hla_a0201_DECOY2.pdb
+    chain: A
+  empty_mhc:
+    role: negative             # binds the groove with no peptide read-out
+    pdb: /example/hla_a0201_empty.pdb
+    chain: A

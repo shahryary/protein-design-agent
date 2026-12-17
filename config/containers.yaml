@@ -1,63 +1,12 @@
-# Container registry — the ONLY place .sif paths, host bind-mounts, and in-container
-# script/binary/checkpoint paths live. Skills reference the KEY (e.g. "rfdiffusion"),
-# never a path, so the same pipeline runs on local / SLURM / cloud unchanged.
-#
-# Each entry supports:
-#   sif    : path to the .sif image (required)
-#   binds  : host:container mounts added to `apptainer exec --bind` (weights, data, …)
-#   <paths>: in-container script / binary / checkpoint locations (differ per .sif build)
-#
-# >>> EDIT sif paths, binds, and the exec/checkpoint paths to match YOUR images. <<<
-
-rfdiffusion:
-  sif: /opt/sif/rfdiffusion.sif
-  binds:
-    - /mnt/RFDiffusion-weights:/model   # weights mounted at /model
-  script:       /opt/RFdiffusion/scripts/run_inference.py
-  model_dir:    /model                                      # -> inference.model_directory_path
-  schedule_dir: /tmp/tmp_schedule                           # -> +inference.schedule_directory_path
-  # ckpt: /model/Complex_beta_ckpt.pt                       # alt: -> inference.ckpt_override_path
-
-proteinmpnn:
-  sif: /opt/sif/proteinmpnn.sif
-  script_vanilla: /opt/ProteinMPNN/protein_mpnn_run.py
-  script_dlbd:    /app/dl_binder_design/mpnn_fr/dl_interface_design.py
-
-colabfold:
-  sif: /opt/sif/colabfold.sif
-  binds:
-    - /mnt/colabfold_db:/data           # ColabFold params/DB (mounted at /data)
-  binary:       colabfold_batch
-  data:         /data                                  # -> colabfold_batch --data /data
-  script_af2ig: /app/dl_binder_design/af2_initial_guess/predict.py
-
-ipsae:
-  sif: /mnt/images/dimer.sif
-  # IPSAE is bundled in the skill (clone into skills/ipsae/IPSAE) and mounted at /skill,
-  # so any numpy-capable image works — no dedicated ipsae .sif needed.
-  script: /skill/IPSAE/ipsae.py        # bundled DunbrackLab ipsae.py (npz cif pae dist)
-
-boltz2:
-  sif: /opt/sif/boltz2.sif
-  binds:
-    - /mnt//boltz/model:/model    # Boltz weights cache
-  binary: boltz
-  cache:  /model                                             # -> boltz predict --cache /model
-
-boltzgen:
-  sif: /opt/sif/boltzgen.sif
-  binds:
-    - /mnt/hpc/ai_models/boltzgen:/model                    # holds checkpoints + mols/
-  binary:       boltzgen
-  cache:        /model
-  moldir:       /model/mols
-  design_ckpt:  /model/boltzgen1_diverse.ckpt
-  ifold_ckpt:   /model/boltzgen1_ifold.ckpt
-  folding_ckpt: /model/boltz2_conf_final.ckpt
-
-pilot:
-  sif: /opt/sif/biopython.sif        # any light python image with biopython + numpy
-pymol:
-  sif: /opt/sif/pymol.sif            # PyMOL for triage_interface_pymol.py
-hotspot_finder:
-  sif: /opt/sif/hotspot_finder.sif   # biopython + a hotspot predictor (Surf2Spot/ScanNet/PeSTo)
+# Public registry. Configure images and other private settings in containers.local.yaml.
+# Missing images are intentional. The mock executor does not need them.
+rfdiffusion: {sif: null}
+proteinmpnn: {sif: null}
+colabfold: {sif: null}
+boltz2: {sif: null}
+boltzgen: {sif: null}
+opendde: {sif: null}
+ipsae: {sif: null}
+pilot: {sif: null}
+pymol: {sif: null}
+hotspot_finder: {sif: null}

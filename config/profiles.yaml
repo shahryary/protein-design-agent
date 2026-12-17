@@ -1,13 +1,7 @@
-# Execution profiles. Select one at run time; the executor is chosen by `executor`.
+# Execution modes only. Keep environment settings in profiles.local.yaml.
+mock:
+  executor: mock
 local:
   executor: local
-  runs_dir: ./runs
 slurm:
   executor: slurm
-  runs_dir: ./runs
-  partition: gpu
-  time: "04:00:00"
-  poll_s: 30
-mock:                     # no GPU, fabricates outputs — used by the test/CI
-  executor: mock
-  runs_dir: ./runs

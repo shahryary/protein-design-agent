@@ -13,7 +13,7 @@ steps:
     skill: boltzgen
     after: hotspots
     args:
-      n: 2
+      n: 200                       # BoltzGen is end-to-end: this is the whole pool
       protocol: protein-anything   # checkpoints/cache/moldir come from containers.yaml
       # extra: ["--some_flag", "value"]
 
@@ -29,7 +29,9 @@ steps:
   - id: complex_gate
     skill: analysis
     after: pymol_triage
-    filter: "specificity_pct >= 80 and bsa >= 600 and hbonds >= 3 and clashes <= 40 and iface_plddt >= 75"
+    filter: "specificity_pct >= 70 and bsa >= 500 and hbonds >= 2 and clashes <= 40"
+    top_n: 120
+    rank_by: [iface_plddt, bsa]
 
   - id: refold_boltz
     skill: boltz2
@@ -43,7 +45,9 @@ steps:
   - id: gate
     skill: analysis
     after: score
-    filter: "ipsae > 0.7 and clashes == 0"
+    filter: "clashes == 0 and ipsae > 0.3"
+    top_n: 60
+    rank_by: [ipsae]
 
   - id: report
     skill: analysis

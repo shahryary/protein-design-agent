@@ -1,0 +1,38 @@
+# Python environments, builds and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.coverage
+.ruff_cache/
+
+# Private settings, input data and run artifacts
+.env
+.env.*
+*.local.yaml
+*.local.yml
+*.local.json
+*.sif
+*.pdb
+*.cif
+*.a3m
+*.fasta
+*.log
+slurm-*.out
+runs/
+outputs/
+targets/*
+!targets/example_generic.yaml
+!targets/example_panel_crossreactive.yaml
+!targets/example_panel_pmhc.yaml
+config/*
+!config/containers.yaml
+!config/profiles.yaml
+pipelines/*.local.yaml
+
+# Optional external checkout
+skills/ipsae/IPSAE/

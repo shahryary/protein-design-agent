@@ -1,12 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "protein-agent"
-version = "0.1.0"
-description = "Skills-based agent scaffold for protein design pipelines"
+version = "0.2.0"
+description = "Composable protein design workflows with a mock executor and per-step manifests"
+readme = "README.md"
+license = "GPL-3.0-only"
 requires-python = ">=3.10"
 dependencies = ["pyyaml>=6"]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "numpy>=1.23"]
+analysis = ["biopython>=1.80", "numpy>=1.23"]
 
-[tool.setuptools]
-packages = ["core", "skills", "skills.analysis"]
+[tool.setuptools.packages.find]
+include = ["core", "skills", "skills.*"]
+exclude = ["skills.ipsae.IPSAE*"]
+
+[tool.setuptools.package-data]
+"*" = ["SKILL.md", "SETUP_IPSAE.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

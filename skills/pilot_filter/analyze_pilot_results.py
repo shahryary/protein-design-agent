@@ -30,7 +30,7 @@ class RFdiffusionAnalyzer:
                            the target-chain numbering in the RFdiffusion output, not the epitope.
             target_end_res: Last residue of the contig target range (e.g. 602)
             hotspot_offsets: List of hotspot positions RELATIVE to target_start
-                           e.g., if hotspot is 504 and target starts at 176, offset is 328
+                           e.g., if hotspot is 35 and target starts at 1, offset is 34
             binder_len: (min, max) expected binder length — used to disambiguate chains when
                         the target length doesn't match cleanly.
         """

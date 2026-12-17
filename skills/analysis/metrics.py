@@ -4,11 +4,36 @@
 left as a TODO hook (`_parse_native`) since exact field names depend on the .sif build.
 """
 from __future__ import annotations
+import glob
 import json
 import os
 
+from core.design_id import design_id
+
 
 def load_metrics(workdir: str) -> list[dict]:
+    """Records from a step's output directory.
+
+    When a step fanned out over a target panel it writes one subdirectory per member
+    (`<step>/<member_id>/metrics.json` or `.../stage1_interface_report.tsv`); those are
+    concatenated so the panel gate sees every (design, member) pairing. A flat
+    single-target layout still works unchanged.
+    """
+    flat = _load_one(workdir)
+    if flat:
+        return flat
+
+    recs: list[dict] = []
+    for sub in sorted(glob.glob(os.path.join(workdir, "*", ""))):
+        member = os.path.basename(os.path.normpath(sub))
+        for r in _load_one(sub):
+            r.setdefault("member", member)
+            r.setdefault("role", "positive")
+            recs.append(r)
+    return recs
+
+
+def _load_one(workdir: str) -> list[dict]:
     mj = os.path.join(workdir, "metrics.json")
     if os.path.exists(mj):
         with open(mj) as fh:
@@ -27,7 +52,9 @@ def parse_pymol_tsv(path: str) -> list[dict]:
         for line in fh:
             vals = line.rstrip("\n").split("\t")
             r = dict(zip(header, vals))
-            r["design"] = os.path.splitext(os.path.basename(r.get("pdb", "")))[0]
+            # ONE canonical id across every step, or the panel gate cannot group a
+            # design's pairings. See core/design_id.py.
+            r["design"] = design_id(r.get("pdb", ""))
             for k in ("specificity_pct", "bsa", "iface_plddt"):
                 if r.get(k) not in (None, ""):
                     r[k] = float(r[k])
@@ -148,3 +175,93 @@ def write_report(out_dir: str, ranked: list[dict]) -> None:
         lines.append("| " + " | ".join(str(r.get(c, "")) for c in cols) + " |")
     with open(os.path.join(out_dir, "report.md"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
+
+
+# ---------------------------------------------------------------------------
+# Panel gating: "binds every positive AND no negative"
+# ---------------------------------------------------------------------------
+
+def panel_gate(records: list[dict], binds_expr: str, *,
+               require_positives="all", forbid_negatives: bool = True,
+               design_key: str = "design") -> tuple[list[dict], list[dict]]:
+    """Aggregate per-(design, member) records into one verdict per design.
+
+    Each input record is one design evaluated against one panel member and must carry
+    `member` and `role` (written by the evaluation skills when they fan out over the
+    panel). `binds_expr` decides what counts as BOUND for a single pairing — the same
+    kind of expression the ordinary gates use.
+
+    Each verdict reflects the configured metric rules, not experimental evidence.
+
+    `require_positives` is "all", "any", or an int N.
+
+    Returns (survivors, verdicts) where verdicts explains every design, kept or not —
+    a dropped design is evidence about the target, so it is never silently discarded.
+    """
+    by_design: dict[str, list[dict]] = {}
+    for r in records:
+        by_design.setdefault(r.get(design_key), []).append(r)
+
+    survivors, verdicts = [], []
+    for design, recs in by_design.items():
+        pos = [r for r in recs if r.get("role", "positive") == "positive"]
+        neg = [r for r in recs if r.get("role") == "negative"]
+        bound_pos = [r for r in pos if _binds(r, binds_expr)]
+        bound_neg = [r for r in neg if _binds(r, binds_expr)]
+
+        need = (len(pos) if require_positives == "all"
+                else 1 if require_positives == "any"
+                else int(require_positives))
+        ok_pos = len(bound_pos) >= need
+        ok_neg = (not bound_neg) if forbid_negatives else True
+
+        verdict = {
+            design_key: design,
+            "n_positives": len(pos), "n_positives_bound": len(bound_pos),
+            "n_negatives": len(neg), "n_negatives_bound": len(bound_neg),
+            "positives_bound": sorted(r.get("member", "?") for r in bound_pos),
+            "negatives_bound": sorted(r.get("member", "?") for r in bound_neg),
+            "keep": bool(ok_pos and ok_neg),
+            "reason": ("ok" if ok_pos and ok_neg
+                       else "missed_positives" if not ok_pos
+                       else "bound_negatives"),
+        }
+        verdicts.append(verdict)
+        if verdict["keep"]:
+            survivors.append({**_merge_design_records(recs, design_key, design), **{
+                k: verdict[k] for k in
+                ("n_positives", "n_positives_bound", "n_negatives_bound")}})
+    return survivors, verdicts
+
+
+def _binds(record: dict, expr: str) -> bool:
+    try:
+        return bool(eval(expr, {"__builtins__": {}}, dict(record)))
+    except Exception:
+        return False
+
+
+def _merge_design_records(recs: list[dict], design_key: str, design) -> dict:
+    """One row per design: the design-side fields, plus per-member metrics prefixed.
+
+    The design member's own metrics stay unprefixed so downstream ranking
+    (`rank_by: [ipsae]`) keeps working on the structure we designed against.
+    """
+    merged = {design_key: design}
+    for r in recs:
+        member = r.get("member", "?")
+        for k, v in r.items():
+            if k in (design_key, "member", "role"):
+                continue
+            merged[f"{member}_{k}"] = v
+    primary = next((r for r in recs if r.get("role", "positive") == "positive"), recs[0])
+    for k, v in primary.items():
+        if k not in (design_key, "member", "role"):
+            merged.setdefault(k, v)
+    return merged
+
+
+def write_verdicts(out_dir: str, verdicts: list[dict]) -> None:
+    """Explain every design the panel gate saw, kept or dropped."""
+    with open(os.path.join(out_dir, "panel_verdicts.json"), "w") as fh:
+        json.dump(verdicts, fh, indent=2)

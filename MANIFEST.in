@@ -1,0 +1,8 @@
+include config/containers.yaml config/profiles.yaml
+include pipelines/binder_rfdiffusion.yaml pipelines/binder_boltzgen.yaml pipelines/binder_panel.yaml
+include targets/example_generic.yaml targets/example_panel_crossreactive.yaml targets/example_panel_pmhc.yaml
+include bin/campaign.py bin/panel.py bin/doctor.py bin/smoke_gpu.py
+include skills/README.md
+include analysis/*.py
+prune skills/ipsae/IPSAE
+global-exclude *.local.yaml *.local.yml *.local.json

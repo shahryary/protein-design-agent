@@ -1,0 +1,78 @@
+name: binder_design_panel
+description: >
+  Evaluate each candidate across the panel and combine per-member metrics
+  into a single verdict before ranking.
+
+steps:
+  - id: hotspots
+    skill: hotspot_finder
+    when: "find_hotspots or not target.get('hotspots')"
+
+  - id: backbones                          # conditioned on `design_against` only
+    skill: rfdiffusion
+    after: hotspots
+    args: {n: 400, seeds: 8, seed0: 0, noise_ca: 0.0, noise_frame: 0.0,
+           throttle: 6, walltime_min: 720}
+
+  - id: pilot_filter
+    skill: pilot_filter
+    after: backbones
+    args: {top_n: 60}
+
+  - id: sequences
+    skill: proteinmpnn
+    after: pilot_filter
+    args: {mode: vanilla, model_name: v_48_020, temps: [0.1, 0.2],
+           num_seq_per_bb: 8, batch_size: 1, save_score: 1}
+
+  - id: fold_monomer
+    skill: colabfold
+    after: sequences
+    args: {mode: monomer}
+
+  - id: monomer_gate
+    skill: analysis
+    after: fold_monomer
+    filter: "plddt_monomer > 80"           # foldability: target-independent
+
+  - id: predict_complex                    # fans out: one task per panel member
+    skill: colabfold
+    after: monomer_gate
+    args: {mode: complex, throttle: 6}
+
+  - id: pymol_triage                        # fans out: one task per panel member
+    skill: pymol_triage
+    after: predict_complex
+    args: {throttle: 8}
+
+  - id: panel_gate                          # THE counter-screen
+    skill: analysis
+    after: pymol_triage
+    panel:
+      # what counts as "bound" for one (design, member) pairing
+      binds: "specificity_pct >= 70 and bsa >= 500 and hbonds >= 2 and clashes <= 40"
+      require_positives: all                # all | any | <N>
+      forbid_negatives: true                # reject anything that binds a negative
+    top_n: 120
+    rank_by: [iface_plddt, bsa]
+
+  - id: refold_boltz                        # orthogonal predictor on the survivors
+    skill: boltz2
+    after: panel_gate
+
+  - id: score
+    skill: ipsae
+    after: refold_boltz
+    args: {source: boltz}
+
+  - id: gate
+    skill: analysis
+    after: score
+    filter: "clashes == 0 and ipsae > 0.3"
+    top_n: 60
+    rank_by: [ipsae]
+
+  - id: report
+    skill: analysis
+    after: gate
+    rank_by: [ipsae]

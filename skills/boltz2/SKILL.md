@@ -9,6 +9,6 @@ compatibility: needs boltz in the `boltz2` image; set containers.yaml `boltz2.bi
 `boltz_prep.py` reads the complex-gate survivors, normalises their ids (strips the
 `_unrelaxed_rank…_seed_000` suffix), dedupes, and writes one Boltz FASTA per design
 (chains A=target, B=binder) from complex_input.fasta. The job then sets writable cache dirs
-(NUMBA/MPL/HOME/TRITON/XDG/TORCHINDUCTOR under the step dir, to stay off read-only /home) and
+(NUMBA/MPL/HOME/TRITON/XDG/TORCHINDUCTOR under the step dir) and
 runs `boltz predict … --output_format mmcif --cache <model>`. Tunables: recycling_steps,
 diffusion_samples, msa (default `empty` = single-sequence), extra.

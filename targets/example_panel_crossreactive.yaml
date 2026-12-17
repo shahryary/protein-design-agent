@@ -1,0 +1,29 @@
+# Example panel with synthetic file names for the mock executor.
+name: example_crossreactive
+binder_chain: B
+binder_len: [60, 90]
+
+design_against: human          # RFdiffusion is conditioned on this member only
+
+panel:
+  human:
+    role: positive
+    pdb: /example/human_target.pdb
+    chain: A
+    region: "21-105"           # epitope region, used for specificity scoring
+    target_range: "21-105"     # contig span shown to RFdiffusion
+    hotspots: [44, 48, 52]     # 4-5 co-located residues
+  cyno:
+    role: positive
+    pdb: /example/cyno_target.pdb
+    chain: A
+    region: "21-105"           # numbering may DIFFER between orthologs — check it
+    hotspots: [44, 48, 52]
+  paralog:
+    role: negative             # must NOT be bound
+    pdb: /example/human_paralog.pdb
+    chain: A
+
+# Recorded for provenance; nothing in the stack models protonation yet.
+conditions:
+  ph: [7.4]

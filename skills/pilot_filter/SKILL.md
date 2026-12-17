@@ -16,7 +16,7 @@ This is why it can run before ProteinMPNN: it judges geometry, not a folded stru
 so it needs no sequence.
 
 ## Parameters
-- `target_start`, `target_end` — original target numbering of the epitope window (e.g. 490-570).
+- `target_start`, `target_end` — original target numbering of the epitope window (e.g. 21-55).
 - `hotspots` — comma-separated original residue numbers. **Keep this consistent with the
   pymol_triage hotspot set** (define the epitope once).
 - `top_n=20` — survivors carried forward per run.
